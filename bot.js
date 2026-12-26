@@ -280,47 +280,41 @@ client.once('clientReady', async () => {
   for (const guild of client.guilds.cache.values()) {
     await guild.commands.create({
       name: 'clear',
-      description: 'מחיקת כל ההודעות בחדר',
-      default_member_permissions: String(PermissionFlagsBits.ManageChannels),
+      description: 'מחיקת הודעות בחדר (ריק = הכל)',
+      default_member_permissions: String(PermissionFlagsBits.ManageMessages),
+      options: [
+        { type: 4, name: 'amount', description: 'כמה הודעות למחוק? (ריק = הכל)', required: false, min_value: 1, max_value: 1000 },
+      ],
     }).catch(console.error);
   }
   console.log('🧹 פקודת /clear נרשמה');
 });
 
 client.on('interactionCreate', async (i) => {
+  if (!i.isChatInputCommand() || i.commandName !== 'clear') return;
   try {
-    if (i.isChatInputCommand() && i.commandName === 'clear') {
-      if (!i.member.permissions.has(PermissionFlagsBits.ManageChannels)) {
-        return i.reply({ content: '❌ אין לך הרשאת ניהול חדרים.', flags: MessageFlags.Ephemeral });
-      }
-      const row = new ActionRowBuilder().addComponents(
-        new ButtonBuilder().setCustomId('clearall_yes').setLabel('כן, מחק הכל').setStyle(ButtonStyle.Danger),
-        new ButtonBuilder().setCustomId('clearall_no').setLabel('ביטול').setStyle(ButtonStyle.Secondary),
-      );
-      return i.reply({ content: '⚠️ זה ימחק את **כל ההודעות** בחדר הזה ואי אפשר לשחזר. להמשיך?', components: [row], flags: MessageFlags.Ephemeral });
+    if (!i.member.permissions.has(PermissionFlagsBits.ManageMessages)) {
+      return i.reply({ content: '❌ אין לך הרשאת ניהול הודעות.', flags: MessageFlags.Ephemeral });
+    }
+    const amount = i.options.getInteger('amount'); // null = הכל
+    const target = amount || Infinity;
+    await i.deferReply({ flags: MessageFlags.Ephemeral });
+
+    let total = 0;
+    for (let loops = 0; loops < 40 && total < target; loops++) {
+      const limit = Math.min(100, target - total);
+      const fetched = await i.channel.messages.fetch({ limit: Math.min(100, limit) });
+      if (fetched.size === 0) break;
+      const deleted = await i.channel.bulkDelete(fetched, true);
+      total += deleted.size;
+      if (deleted.size === 0) break; // הנותרות ישנות מ-14 יום
     }
 
-    if (i.isButton() && i.customId === 'clearall_no') {
-      return i.update({ content: '❎ בוטל.', components: [] });
-    }
-
-    if (i.isButton() && i.customId === 'clearall_yes') {
-      if (!i.member.permissions.has(PermissionFlagsBits.ManageChannels)) {
-        return i.reply({ content: '❌ אין לך הרשאה.', flags: MessageFlags.Ephemeral });
-      }
-      await i.update({ content: '🧹 מנקה את החדר...', components: [] });
-      const old = i.channel;
-      const pos = old.position;
-      const clone = await old.clone();
-      await clone.setPosition(pos).catch(() => {});
-      await old.delete('ניקוי חדר').catch(() => {});
-      const embed = new EmbedBuilder().setColor(COLOR)
-        .setDescription(`🧹 הצ'אט נוקה על ידי ${i.user}`).setTimestamp();
-      await clone.send({ embeds: [embed] }).catch(() => {});
-      if (typeof modLog === 'function') modLog(i.guild, embed);
-    }
+    return i.editReply(`🧹 נמחקו **${total}** הודעות${amount ? '' : ' (הכל)'}.`);
   } catch (err) {
     console.error('clear error', err.message);
+    const m = { content: `❌ ${err.message} (אי אפשר למחוק הודעות ישנות מ-14 יום).`, flags: MessageFlags.Ephemeral };
+    if (i.deferred || i.replied) i.editReply(m).catch(() => {}); else i.reply(m).catch(() => {});
   }
 });
 // ===================== /carorders =====================
