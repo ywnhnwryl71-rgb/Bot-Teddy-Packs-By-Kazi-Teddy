@@ -928,3 +928,42 @@ client.on('messageCreate', async (message) => {
     console.error('owner message error', err.message);
   }
 });
+// ===================== /Seniorlevelroles =====================
+const SENIOR_ROLES_TEXT = [
+  '@🙇┆באדי הבחור 🙇\nיורה תמיד באדי אבל בנינו אנחנו לא מודים שהוא טוב',
+  '',
+  '@💫┆יורה לראש פוקסוינר\nילד גרוע שכולם שונאים אותו מבחוץ אבל מבפנים שרופים על הטוסיק שלו',
+  '',
+  '@❤️┆חבר טוב ❤️\nילד חמוד אבל הוא לא מספיק חבר',
+  '',
+  '@🤍┆חבר עוד יותר טוב 🤍\nחבר טוב סומך עליו הוא ילד מתוק אוהב אותך',
+  '',
+  '@🔪┆שותף לפשע 🔪\nמושפע מגעיל תפסיק להגרר',
+  '',
+  '@🖤┆ילד בעיתי 🖤 🥷\nתמיד רב עם ילדים מחפש את כולם רק רוצה להיות בחובות',
+].join('\n');
+
+client.once('clientReady', async () => {
+  for (const guild of client.guilds.cache.values()) {
+    await guild.commands.create({
+      name: 'seniorlevelroles',
+      description: 'רולים לאנשים בכירים',
+      default_member_permissions: null,
+    }).catch(console.error);
+  }
+  console.log('🔪 פקודת /seniorlevelroles נרשמה');
+});
+
+client.on('interactionCreate', async (i) => {
+  if (!i.isChatInputCommand() || i.commandName !== 'seniorlevelroles') return;
+  try {
+    const embed = new EmbedBuilder()
+      .setColor(0xFF0000)
+      .setTitle('רולים לאנשים בכירים 🔪🥷')
+      .setDescription(SENIOR_ROLES_TEXT);
+    return i.reply({ embeds: [embed] });
+  } catch (err) {
+    console.error('seniorlevelroles error', err.message);
+    if (!i.replied && !i.deferred) i.reply({ content: `❌ ${err.message}`, flags: MessageFlags.Ephemeral }).catch(() => {});
+  }
+});
