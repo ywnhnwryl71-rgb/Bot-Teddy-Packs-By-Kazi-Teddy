@@ -275,3 +275,87 @@ client.on('interactionCreate', async (i) => {
     if (!i.replied && !i.deferred) i.reply({ content: `❌ ${err.message}`, flags: MessageFlags.Ephemeral }).catch(() => {});
   }
 });
+// ===================== /carorders =====================
+const { AttachmentBuilder } = require('discord.js');
+
+const CARORDERS_TEXT = [
+  'amgone - קאסטום מרצדס',
+  'amburbarrybike - תראה תשם',
+  '211le - קאמארו קאסטום',
+  '20xmax - קטנוע של הנודרים',
+  '18ftahoe - מד"א נשר',
+  '3gator - בימבה מד"א',
+  'flatbed5 - צק סטאר',
+  'f4rr - אופנוע',
+  'evija - לוטוס קאסטום',
+  'estancia - קאסטום',
+  'duker - אופנוע',
+  'dn12mx - ריוט',
+  'cr250 - dirt bike',
+  'cls19mafia - מרצדס קאסטום',
+  'cbrr - אופנוע פצצה',
+  'cb1000r - אופנוע פצצה',
+  'cb500x - אופנוע פצצה',
+  'can - באגי',
+  'c6z06 - קורבט קאסטום',
+  'bolide - בוגאטי קאסטום',
+  'bmws - אופנוע',
+  'gt17 - רכב דרקון',
+  'gotaxi - מונית',
+  'froggersl - מסוק קאסטום',
+  'ltrstar - טרקטורון שטח',
+  'lpi8004 - למבורגיני קאסטום',
+  'lelam - המכונית הכי טובה שראיתי בנדר',
+  'ksd - אופנוע קאסטום',
+  'insurgentce - חייב לשנות דחוף',
+  'hayabusa - זיכרונות',
+  'gxa90 - סופרה קאסטום',
+  'guts - משהו מטורף קאסטום אבל גיפ',
+  'pgt322 - פורש קאסטום',
+  'panamera21 - פנמרה קאסטום',
+  'oycdefender - גיפ יפה',
+  'ocnetrongt - איטרון קאסטום',
+  'niko370z - 370z קאסטום',
+  'koenig - קניגסג קאסטום',
+  'mt09 - אופנוע',
+  'msls - מרצדס קאסטום',
+  'modelleo - טסלה',
+  'mache - יאגואר קאסטום',
+  'bmistralw16 - בוגאטי קאסטום',
+  'avtr - קאסטום ויזן',
+  'esc21 - קאדילק',
+].join('\n');
+
+client.once('clientReady', async () => {
+  for (const guild of client.guilds.cache.values()) {
+    await guild.commands.create({
+      name: 'carorders',
+      description: 'רשימת הרכבים של השרת',
+      default_member_permissions: null,
+    }).catch(console.error);
+  }
+  console.log('🚗 פקודת /carorders נרשמה');
+});
+
+client.on('interactionCreate', async (i) => {
+  if (!i.isChatInputCommand() || i.commandName !== 'carorders') return;
+  try {
+    const embed = new EmbedBuilder()
+      .setColor(COLOR)
+      .setTitle('🚗 פקודות רכבי Fivem !')
+      .setDescription(CARORDERS_TEXT)
+      .setFooter({ text: i.guild.name, iconURL: i.guild.iconURL() || undefined });
+
+    const files = [];
+    try {
+      require('fs').accessSync('./carorders.png');
+      files.push(new AttachmentBuilder('./carorders.png'));
+      embed.setImage('attachment://carorders.png');
+    } catch {}
+
+    return i.reply({ embeds: [embed], files });
+  } catch (err) {
+    console.error('carorders error', err.message);
+    if (!i.replied && !i.deferred) i.reply({ content: `❌ ${err.message}`, flags: MessageFlags.Ephemeral }).catch(() => {});
+  }
+});
