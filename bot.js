@@ -793,7 +793,7 @@ client.on('interactionCreate', async (i) => {
         'לחיצה על הכפתור מטה מהווה הצהרה כי קראת ואתה מקבל על עצמך את כלל תקנון וחוקי השרת.\n\n' +
         'לחץ על כפתור האימות מטה לקבלת הרשאות כניסה מלאות.'
       )
-      .setFooter({ text: '◽ BY DEVELOPER KAZI ◽' });
+      .setFooter({ text: '🟥 BY DEVELOPER KAZI 🟥' });
 
     const row = new ActionRowBuilder().addComponents(
       new ButtonBuilder().setCustomId('verify_confirm').setLabel('✅ אימות').setStyle(ButtonStyle.Success)
