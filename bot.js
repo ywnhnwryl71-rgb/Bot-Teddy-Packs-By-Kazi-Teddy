@@ -1021,10 +1021,43 @@ client.on('interactionCreate', async (i) => {
   if (!i.isChatInputCommand()) return;
 
   if (i.commandName === 'dm') {
-    return sendStaffDM(i, 'הודעה מהנהלת | Teddy Packs', canDrop, '❌ הפקודה הזאת מיועדת להנהלה בלבד.');
+    return sendStaffDM(i, 'הודעה מהנהלת 📩| Teddy Packs', canDrop, '❌ הפקודה הזאת מיועדת להנהלה בלבד.');
   }
 
   if (i.commandName === 'dmowner') {
-    return sendStaffDM(i, 'הודעה מבעלים | Teddy Packs', isOwner, '❌ הפקודה הזאת מיועדת לבעלים בלבד.');
+    return sendStaffDM(i, 'הודעה מבעלים 👑 | Teddy Packs', isOwner, '❌ הפקודה הזאת מיועדת לבעלים בלבד.');
   }
 });
+async function sendStaffDM(i, titleText, checkFn, deniedMsg) {
+  if (!checkFn(i.member)) {
+    return i.reply({ content: deniedMsg, flags: MessageFlags.Ephemeral });
+  }
+
+  const targetUser = i.options.getUser('משתמש');
+  const text = i.options.getString('הודעה');
+
+  const dmEmbed = new EmbedBuilder()
+    .setColor(0xFF0000)
+    .setTitle(titleText)
+    .setDescription(text)
+    .setFooter({ text: i.guild.name, iconURL: i.guild.iconURL() || undefined })
+    .setTimestamp();
+
+  const logEmbed = new EmbedBuilder()
+    .setColor(0xFF0000)
+    .setTitle('📨 לוג הודעה פרטית')
+    .addFields(
+      { name: 'נשלח על ידי', value: `<@${i.user.id}>`, inline: true },
+      { name: 'נשלח אל', value: `<@${targetUser.id}>`, inline: true },
+      { name: 'תוכן ההודעה', value: text },
+    )
+    .setTimestamp();
+
+  try {
+    await targetUser.send({ embeds: [dmEmbed] });
+    return i.reply({ embeds: [logEmbed] });
+  } catch (err) {
+    console.error('dm send error', err.message);
+    return i.reply({ content: `❌ לא הצלחתי לשלוח הודעה ל-${targetUser.tag} (ייתכן שהפרטיות שלו חסומה).`, flags: MessageFlags.Ephemeral });
+  }
+}
