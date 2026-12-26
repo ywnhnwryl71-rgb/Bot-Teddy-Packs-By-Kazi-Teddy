@@ -574,12 +574,21 @@ client.on('interactionCreate', async (i) => {
   }
 });
 // ===================== /drop =====================
+const fs = require('fs');
 const DROP_COLOR = 0xFF0000;
-const activeDrops = new Map(); // messageId -> { prize, participants: Set, winners, endsAt, ended }
+const activeDrops = new Map(); // messageId -> { prize, claimed: boolean, openedBy }
+const DROPS_LOG_FILE = './drops_log.json';
 
 function canDrop(member) {
   return member.permissions.has(PermissionFlagsBits.Administrator) ||
          member.roles.cache.has(HIGH_STAFF_ROLE_ID);
+}
+
+function logDropWin(entry) {
+  let log = [];
+  try { log = JSON.parse(fs.readFileSync(DROPS_LOG_FILE, 'utf8')); } catch {}
+  log.push(entry);
+  try { fs.writeFileSync(DROPS_LOG_FILE, JSON.stringify(log, null, 2)); } catch (e) { console.error('drop log write failed', e.message); }
 }
 
 client.once('clientReady', async () => {
@@ -590,8 +599,6 @@ client.once('clientReady', async () => {
       default_member_permissions: null,
       options: [
         { name: 'פרס', description: 'מה מחלקים בדרופ', type: 3, required: true },
-        { name: 'זמן', description: 'כמה שניות הדרופ פתוח (ברירת מחדל 30)', type: 4, required: false, min_value: 5, max_value: 600 },
-        { name: 'זוכים', description: 'כמה זוכים (ברירת מחדל 1)', type: 4, required: false, min_value: 1, max_value: 20 },
       ],
     }).catch(console.error);
   }
@@ -606,72 +613,60 @@ client.on('interactionCreate', async (i) => {
     }
 
     const prize = i.options.getString('פרס');
-    const seconds = i.options.getInteger('זמן') ?? 30;
-    const winnersCount = i.options.getInteger('זוכים') ?? 1;
-    const endsAt = Date.now() + seconds * 1000;
 
     const embed = new EmbedBuilder()
       .setColor(DROP_COLOR)
       .setTitle('🎁 דרופ נפתח!')
-      .setDescription(
-        `**הפרס:** ${prize}\n` +
-        `**מספר זוכים:** ${winnersCount}\n` +
-        `**נסגר:** <t:${Math.floor(endsAt / 1000)}:R>\n\n` +
-        `לחצו על הכפתור למטה כדי להשתתף!`
-      )
+      .setDescription(`**הפרס:** ${prize}\n\nהראשון שילחץ על הכפתור - זוכה!`)
       .setFooter({ text: `נפתח על ידי ${i.user.username}` });
 
     const row = new ActionRowBuilder().addComponents(
-      new ButtonBuilder().setCustomId('drop_join').setLabel('🎁 אני רוצה!').setStyle(ButtonStyle.Danger)
+      new ButtonBuilder().setCustomId('drop_join').setLabel('🎁 תפוס!').setStyle(ButtonStyle.Danger)
     );
 
-    const msg = await i.reply({ embeds: [embed], components: [row], withResponse: true })
-      .then(r => r.resource?.message ?? i.fetchReply());
+    const resp = await i.reply({ embeds: [embed], components: [row], withResponse: true });
+    const msg = resp.resource?.message ?? await i.fetchReply();
 
-    activeDrops.set(msg.id, { prize, participants: new Set(), winners: winnersCount, ended: false });
-
-    setTimeout(async () => {
-      const drop = activeDrops.get(msg.id);
-      if (!drop || drop.ended) return;
-      drop.ended = true;
-
-      const pool = [...drop.participants];
-      const picked = [];
-      while (picked.length < drop.winners && pool.length > 0) {
-        const idx = Math.floor(Math.random() * pool.length);
-        picked.push(pool.splice(idx, 1)[0]);
-      }
-      const resultEmbed = new EmbedBuilder()
-        .setColor(DROP_COLOR)
-        .setTitle('🎉 הדרופ הסתיים!')
-        .setDescription(
-          `**הפרס:** ${drop.prize}\n\n` +
-          (picked.length
-            ? `**הזוכים:**\n${picked.map(id => `🏆 <@${id}>`).join('\n')}`
-            : '😢 אף אחד לא השתתף בדרופ.')
-        );
-
-      const disabledRow = new ActionRowBuilder().addComponents(
-        ButtonBuilder.from(row.components[0]).setDisabled(true).setLabel('הדרופ נסגר')
-      );
-
-      await msg.edit({ embeds: [resultEmbed], components: [disabledRow] }).catch(() => {});
-      activeDrops.delete(msg.id);
-    }, seconds * 1000);
-
+    activeDrops.set(msg.id, { prize, claimed: false, openedBy: i.user.id });
     return;
   }
 
-  // ---- הצטרפות לדרופ ----
+  // ---- תפיסת הדרופ ----
   if (i.isButton() && i.customId === 'drop_join') {
     const drop = activeDrops.get(i.message.id);
-    if (!drop || drop.ended) {
-      return i.reply({ content: '⚠️ הדרופ הזה כבר נסגר.', flags: MessageFlags.Ephemeral });
+    if (!drop) {
+      return i.reply({ content: '⚠️ הדרופ הזה כבר לא פעיל.', flags: MessageFlags.Ephemeral });
     }
-    if (drop.participants.has(i.user.id)) {
-      return i.reply({ content: '⚠️ כבר נרשמת לדרופ הזה.', flags: MessageFlags.Ephemeral });
+    if (drop.claimed) {
+      return i.reply({ content: '⚠️ מצטערים, הדרופ הזה כבר נתפס.', flags: MessageFlags.Ephemeral });
     }
-    drop.participants.add(i.user.id);
-    return i.reply({ content: '✅ נרשמת לדרופ! בהצלחה 🍀', flags: MessageFlags.Ephemeral });
+
+    drop.claimed = true; // נחסם מיד כדי שלא יתפסו שניים בו-זמנית
+
+    const resultEmbed = EmbedBuilder.from(i.message.embeds[0])
+      .setColor(DROP_COLOR)
+      .setTitle('🎉 הדרופ נתפס!')
+      .setDescription(`**הפרס:** ${drop.prize}\n\n🏆 **הזוכה:** <@${i.user.id}>`);
+
+    const disabledRow = new ActionRowBuilder().addComponents(
+      ButtonBuilder.from(i.message.components[0].components[0]).setDisabled(true).setLabel('נתפס!')
+    );
+
+    await i.update({ embeds: [resultEmbed], components: [disabledRow] });
+
+    await i.channel.send({
+      content: `🎉 <@${i.user.id}> תפסת את הדרופ! יש לפתוח טיקט בנושא **"אחר"** כדי לקבל את הפרס.`,
+    });
+
+    logDropWin({
+      prize: drop.prize,
+      winnerId: i.user.id,
+      winnerTag: i.user.tag,
+      openedBy: drop.openedBy,
+      timestamp: new Date().toISOString(),
+    });
+
+    activeDrops.delete(i.message.id);
+    return;
   }
 });
