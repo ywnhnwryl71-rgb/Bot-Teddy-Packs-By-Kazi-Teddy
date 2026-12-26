@@ -408,3 +408,66 @@ client.on('interactionCreate', async (i) => {
     if (!i.replied && !i.deferred) i.reply({ content: `❌ ${err.message}`, flags: MessageFlags.Ephemeral }).catch(() => {});
   }
 });
+// ===================== /weapons =====================
+const WEAPONS_TEXT = [
+  "🔫 **Pistol Weapon's**",
+  '/giveitem me weapon_pistol',
+  '/giveitem me weapon_combatpistol',
+  '/giveitem me weapon_pistol50',
+  '/giveitem me weapon_microsmg',
+  '/giveitem me weapon_smg_mk2',
+  '/giveitem me weapon_combatpdw',
+  '/giveitem me weapon_machinepistol',
+  '',
+  '💥 **ShotGun Weapon**',
+  '',
+  "🔪 **Rifle Weapon's**",
+  '/giveitem me weapon_assaultrifle',
+  '/giveitem me weapon_carbinerifle',
+  '/giveitem me weapon_advancedrifle',
+  '/giveitem me weapon_specialcarbine',
+  '/giveitem me weapon_bullpuprifle',
+  '/giveitem me weapon_compactrifle',
+  '/giveitem me weapon_militaryrifle',
+  '/giveitem me weapon_heavyrifle',
+  '/giveitem me weapon_acticalrifle',
+  '',
+  "🎯 **Sniper Weapon's**",
+  '/giveitem me weapon_sniperrifle',
+  '/giveitem me weapon_heavysniper',
+  '',
+  '🗡️ **Melee**',
+  '/giveitem me weapon_switchblade',
+  '/giveitem me weapon_knife',
+  '/giveitem me weapon_nightstick',
+  '/giveitem me weapon_flashligh',
+  '/giveitem me weapon_mac10',
+  '/giveitem me weapon_bullpuprifle 2',
+  '/giveitem me weapon_pistol50',
+].join('\n');
+
+client.once('clientReady', async () => {
+  for (const guild of client.guilds.cache.values()) {
+    await guild.commands.create({
+      name: 'weapons',
+      description: 'רשימת פקודות שיגור נשקים',
+      default_member_permissions: null,
+    }).catch(console.error);
+  }
+  console.log('🔫 פקודת /weapons נרשמה');
+});
+
+client.on('interactionCreate', async (i) => {
+  if (!i.isChatInputCommand() || i.commandName !== 'weapons') return;
+  try {
+    const embed = new EmbedBuilder()
+      .setColor(COLOR)
+      .setTitle('🔫 פקודות שיגור נשקים Fivem !')
+      .setDescription(WEAPONS_TEXT)
+      .setFooter({ text: i.guild.name, iconURL: i.guild.iconURL() || undefined });
+    return i.reply({ embeds: [embed] });
+  } catch (err) {
+    console.error('weapons error', err.message);
+    if (!i.replied && !i.deferred) i.reply({ content: `❌ ${err.message}`, flags: MessageFlags.Ephemeral }).catch(() => {});
+  }
+});
