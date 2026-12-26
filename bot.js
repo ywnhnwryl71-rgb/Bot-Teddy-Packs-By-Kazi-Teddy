@@ -533,3 +533,43 @@ client.on('interactionCreate', async (i) => {
     if (!i.replied && !i.deferred) i.reply({ content: `❌ ${err.message}`, flags: MessageFlags.Ephemeral }).catch(() => {});
   }
 });
+// ===================== /gobsfivem =====================
+const JOBS_TEXT = [
+  '/setjob id gundealer = סוחר נשק',
+  '/setjob id burgershot = המבורגרי',
+  '/setjob id mechanicslomo = מוסך שלמה סיקסט',
+  '/setjob id unemployed = מובטל',
+  '/setjob id police (מספר ה-JOB) = JOB של משטרה',
+  '/setjob id emerald = ג\'וב אמרלד',
+  '/setjob id ambulance = ג\'וב של מד"א',
+  'lawyer = עורך דין (לא פעיל)',
+  'taxi = מוניות',
+  'unicorn = מועדון לא חוקי',
+  'bbb = מסעדה לא חוקית (לא פעיל כרגע)',
+].join('\n');
+
+client.once('clientReady', async () => {
+  for (const guild of client.guilds.cache.values()) {
+    await guild.commands.create({
+      name: 'gobsfivem',
+      description: 'רשימת ג\'ובים Fivem',
+      default_member_permissions: null,
+    }).catch(console.error);
+  }
+  console.log('💼 פקודת /gobsfivem נרשמה');
+});
+
+client.on('interactionCreate', async (i) => {
+  if (!i.isChatInputCommand() || i.commandName !== 'gobsfivem') return;
+  try {
+    const embed = new EmbedBuilder()
+      .setColor(COLOR)
+      .setTitle("💼 ג'ובים Fivem !")
+      .setDescription(JOBS_TEXT)
+      .setFooter({ text: i.guild.name, iconURL: i.guild.iconURL() || undefined });
+    return i.reply({ embeds: [embed] });
+  } catch (err) {
+    console.error('gobsfivem error', err.message);
+    if (!i.replied && !i.deferred) i.reply({ content: `❌ ${err.message}`, flags: MessageFlags.Ephemeral }).catch(() => {});
+  }
+});
