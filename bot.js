@@ -276,45 +276,46 @@ client.on('interactionCreate', async (i) => {
   }
 });
 // ===================== /clear =====================
-client.once('clientReady', async () => {
-  for (const guild of client.guilds.cache.values()) {
-    await guild.commands.create({
-      name: 'clear',
-      description: 'מחיקת הודעות בחדר (ריק = הכל)',
-      default_member_permissions: String(PermissionFlagsBits.ManageMessages),
-      options: [
-        { type: 4, name: 'amount', description: 'כמה הודעות למחוק? (ריק = הכל)', required: false, min_value: 1, max_value: 1000 },
-      ],
-    }).catch(console.error);
-  }
-  console.log('🧹 פקודת /clear נרשמה');
-});
-
 client.on('interactionCreate', async (i) => {
   if (!i.isChatInputCommand() || i.commandName !== 'clear') return;
-  try {
-    if (!i.member.permissions.has(PermissionFlagsBits.ManageMessages)) {
-      return i.reply({ content: '❌ אין לך הרשאת ניהול הודעות.', flags: MessageFlags.Ephemeral });
-    }
-    const amount = i.options.getInteger('amount'); // null = הכל
-    const target = amount || Infinity;
-    await i.deferReply({ flags: MessageFlags.Ephemeral });
 
-    let total = 0;
-    for (let loops = 0; loops < 40 && total < target; loops++) {
-      const limit = Math.min(100, target - total);
-      const fetched = await i.channel.messages.fetch({ limit: Math.min(100, limit) });
+  const isManagement =
+    i.member.permissions.has(PermissionFlagsBits.Administrator) ||
+    i.member.roles.cache.has(HIGH_STAFF_ROLE_ID);
+
+  if (!isManagement) {
+    return i.reply({ content: '❌ הפקודה הזאת מיועדת להנהלה בלבד.', flags: MessageFlags.Ephemeral });
+  }
+
+  const botMember = await i.guild.members.fetchMe();
+  if (!i.channel.permissionsFor(botMember).has(PermissionFlagsBits.ManageMessages)) {
+    return i.reply({ content: '❌ לבוט אין הרשאת "ניהול הודעות" בחדר הזה. תן לרול של הבוט את ההרשאה הזו ונסה שוב.', flags: MessageFlags.Ephemeral });
+  }
+
+  await i.deferReply({ flags: MessageFlags.Ephemeral });
+
+  const amount = i.options.getInteger('amount');
+  let total = 0;
+
+  try {
+    for (let loop = 0; loop < 40; loop++) {
+      const fetched = await i.channel.messages.fetch({ limit: 100 });
       if (fetched.size === 0) break;
+
       const deleted = await i.channel.bulkDelete(fetched, true);
       total += deleted.size;
-      if (deleted.size === 0) break; // הנותרות ישנות מ-14 יום
+
+      if (amount && total >= amount) break;
+      if (deleted.size < fetched.size) break;
     }
 
-    return i.editReply(`🧹 נמחקו **${total}** הודעות${amount ? '' : ' (הכל)'}.`);
+    return i.editReply({
+      content: `🧹 נמחקו **${total}** הודעות${amount ? '' : ' (הכל שאפשר למחוק בבולק)'}.` +
+        (total === 0 ? '\n⚠️ ייתכן שכל ההודעות בחדר ישנות מ-14 יום — אותן אי אפשר למחוק עם הפקודה הזו.' : ''),
+    });
   } catch (err) {
-    console.error('clear error', err.message);
-    const m = { content: `❌ ${err.message} (אי אפשר למחוק הודעות ישנות מ-14 יום).`, flags: MessageFlags.Ephemeral };
-    if (i.deferred || i.replied) i.editReply(m).catch(() => {}); else i.reply(m).catch(() => {});
+    console.error('clear error:', err);
+    return i.editReply({ content: `❌ שגיאה: ${err.message}` });
   }
 });
 // ===================== /carorders =====================
