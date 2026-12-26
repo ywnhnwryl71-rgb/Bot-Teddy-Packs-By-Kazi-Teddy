@@ -765,3 +765,61 @@ client.on('interactionCreate', async (i) => {
     return i.reply({ content: '✅ נרשמת להגרלה! בהצלחה 🍀', flags: MessageFlags.Ephemeral });
   }
 });
+// ===================== שער אימות =====================
+const VERIFIED_ROLE_ID = '1538849813305626735'; // הרול שיקבל מי שעובר אימות
+// const UNVERIFIED_ROLE_ID = 'ID_רול_לא_מאומת'; // אופציונלי - אם יש רול כזה שמוסר באימות
+
+client.once('clientReady', async () => {
+  for (const guild of client.guilds.cache.values()) {
+    await guild.commands.create({
+      name: 'verifypanel',
+      description: 'שליחת שער אימות לחדר',
+      default_member_permissions: String(PermissionFlagsBits.Administrator),
+    }).catch(console.error);
+  }
+  console.log('🔴 פקודת /verifypanel נרשמה');
+});
+
+client.on('interactionCreate', async (i) => {
+  // ---- שליחת הפאנל ----
+  if (i.isChatInputCommand() && i.commandName === 'verifypanel') {
+    const embed = new EmbedBuilder()
+      .setColor(0xFF0000)
+      .setTitle('🔴 שער אימות ובקרת כניסה | SERVER VERIFICATION 🔴')
+      .setDescription(
+        'ברוכים הבאים לשרת הרישמי Teddy Packs .\n\n' +
+        'בכדי לשמור על אבטחת הקהילה ולמנוע כניסת בוטים ומשתמשים פיקטיביים, הגישה לשאר ערוצי השיח והתוכן מותנית בהשלמת אימות קצר.\n\n' +
+        '**שים לב:**\n' +
+        'לחיצה על הכפתור מטה מהווה הצהרה כי קראת ואתה מקבל על עצמך את כלל תקנון וחוקי השרת.\n\n' +
+        'לחץ על כפתור האימות מטה לקבלת הרשאות כניסה מלאות.'
+      )
+      .setFooter({ text: '◽ BY DEVELOPER KAZI ◽' });
+
+    const row = new ActionRowBuilder().addComponents(
+      new ButtonBuilder().setCustomId('verify_confirm').setLabel('✅ אימות').setStyle(ButtonStyle.Success)
+    );
+
+    await i.channel.send({ embeds: [embed], components: [row] });
+    return i.reply({ content: '✅ שער האימות נשלח.', flags: MessageFlags.Ephemeral });
+  }
+
+  // ---- לחיצה על אימות ----
+  if (i.isButton() && i.customId === 'verify_confirm') {
+    const member = i.member;
+
+    if (member.roles.cache.has(VERIFIED_ROLE_ID)) {
+      return i.reply({ content: '✅ אתה כבר מאומת.', flags: MessageFlags.Ephemeral });
+    }
+
+    try {
+      await member.roles.add(VERIFIED_ROLE_ID);
+      // if (UNVERIFIED_ROLE_ID && member.roles.cache.has(UNVERIFIED_ROLE_ID)) {
+      //   await member.roles.remove(UNVERIFIED_ROLE_ID);
+      // }
+      return i.reply({ content: '✅ עברת אימות בהצלחה! ברוך הבא לשרת.', flags: MessageFlags.Ephemeral });
+    } catch (err) {
+      console.error('verify error', err.message);
+      return i.reply({ content: '❌ קרתה שגיאה באימות. פנה להנהלה.', flags: MessageFlags.Ephemeral });
+    }
+  }
+});
