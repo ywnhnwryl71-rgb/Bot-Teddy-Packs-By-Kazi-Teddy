@@ -967,3 +967,64 @@ client.on('interactionCreate', async (i) => {
     if (!i.replied && !i.deferred) i.reply({ content: `❌ ${err.message}`, flags: MessageFlags.Ephemeral }).catch(() => {});
   }
 });
+// ===================== /dm ו-/dmowner =====================
+async function sendStaffDM(i, titleText, checkFn, deniedMsg) {
+  if (!checkFn(i.member)) {
+    return i.reply({ content: deniedMsg, flags: MessageFlags.Ephemeral });
+  }
+
+  const targetUser = i.options.getUser('משתמש');
+  const text = i.options.getString('הודעה');
+
+  const embed = new EmbedBuilder()
+    .setColor(0xFF0000)
+    .setTitle(titleText)
+    .setDescription(text)
+    .setFooter({ text: i.guild.name, iconURL: i.guild.iconURL() || undefined })
+    .setTimestamp();
+
+  try {
+    await targetUser.send({ embeds: [embed] });
+    return i.reply({ content: `✅ ההודעה נשלחה בהצלחה ל-${targetUser.tag}.`, flags: MessageFlags.Ephemeral });
+  } catch (err) {
+    console.error('dm send error', err.message);
+    return i.reply({ content: `❌ לא הצלחתי לשלוח הודעה ל-${targetUser.tag} (ייתכן שהפרטיות שלו חסומה).`, flags: MessageFlags.Ephemeral });
+  }
+}
+
+client.once('clientReady', async () => {
+  for (const guild of client.guilds.cache.values()) {
+    await guild.commands.create({
+      name: 'dm',
+      description: 'שליחת הודעה פרטית מהנהלה',
+      default_member_permissions: null,
+      options: [
+        { name: 'משתמש', description: 'למי לשלוח', type: 6, required: true },
+        { name: 'הודעה', description: 'תוכן ההודעה', type: 3, required: true },
+      ],
+    }).catch(console.error);
+
+    await guild.commands.create({
+      name: 'dmowner',
+      description: 'שליחת הודעה פרטית מהבעלים',
+      default_member_permissions: null,
+      options: [
+        { name: 'משתמש', description: 'למי לשלוח', type: 6, required: true },
+        { name: 'הודעה', description: 'תוכן ההודעה', type: 3, required: true },
+      ],
+    }).catch(console.error);
+  }
+  console.log('✉️ פקודות /dm ו-/dmowner נרשמו');
+});
+
+client.on('interactionCreate', async (i) => {
+  if (!i.isChatInputCommand()) return;
+
+  if (i.commandName === 'dm') {
+    return sendStaffDM(i, 'הודעה מהנהלת | Teddy Packs', canDrop, '❌ הפקודה הזאת מיועדת להנהלה בלבד.');
+  }
+
+  if (i.commandName === 'dmowner') {
+    return sendStaffDM(i, 'הודעה מבעלים | Teddy Packs', isOwner, '❌ הפקודה הזאת מיועדת לבעלים בלבד.');
+  }
+});
