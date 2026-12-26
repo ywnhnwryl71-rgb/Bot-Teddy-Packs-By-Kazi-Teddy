@@ -472,3 +472,64 @@ client.on('interactionCreate', async (i) => {
     if (!i.replied && !i.deferred) i.reply({ content: `❌ ${err.message}`, flags: MessageFlags.Ephemeral }).catch(() => {});
   }
 });
+// ===================== /ordersgamezone =====================
+const GAMEZONE_TEXT = [
+  '/scare ID = גיימסקר לשחקן',
+  '/dvall = מחיקת רכבים כללית',
+  '/bandit = הודעת משודדים',
+  '/statpw = משחק מי כותב הכי מהר',
+  '/forcerespawn [id] = ריספאון',
+  '/clearinv [id] = לנקות אינוונטורי',
+  '/CS [id] [כמות] = לתת למישהו עבודות שירות',
+  '/smsg = (רק הנהלה יכולה לכתוב) ורק הצוות רואה את זה',
+  '/CommunityService = הוצאה מעבודות שירות',
+  '/tr [מספר] = לענות לריפורט של שחקן',
+  '/reply_ID = לענות לקווסט של שחקן',
+  '/a = הודעת צוות (רק צוות יכול לראות)',
+  '/staff = הודעה לכל השרת',
+  '/oldskin [id] = לשים לשחקן סקין',
+  '/settrust [id] [כמות] = להעלות/להוריד טראסט',
+  '/guses = משחק 1-1000',
+  '/setjob [id] [job] [grade] = להביא למישהו עבודה',
+  '/tpm = שיגור לכל מקום שסימנת במפה',
+  '/heal = מעלה חיים + אוכל + מים עד הסוף',
+  '/clearinv = מנקה את כל האייטמים מכל שחקן',
+  '/nc = לעוף ב-NOCLIP',
+  '/freeze = מקפיא את השחקן במקום',
+  '/revive = מבצע החייאה לשחקן שמת',
+  '/kill = להרוג שחקן בפקודה',
+  '/bring = משגר שחקן אלייך',
+  '/goto = משגר אותך לשחקן שברח',
+  '/EVENT = מראה את כל פקודות האירועים',
+  '/CAR = שיגור רכב',
+  '/BAN = לשים באן לשחקן',
+  '/fix = לתקן את הרכב',
+  '/spec [id] = לצפות בשחקן',
+  '/openinv [id] = להכנס לאינוונטורי של שחקן',
+].join('\n');
+
+client.once('clientReady', async () => {
+  for (const guild of client.guilds.cache.values()) {
+    await guild.commands.create({
+      name: 'ordersgamezone',
+      description: 'רשימת פקודות Game Zone',
+      default_member_permissions: null,
+    }).catch(console.error);
+  }
+  console.log('🎮 פקודת /ordersgamezone נרשמה');
+});
+
+client.on('interactionCreate', async (i) => {
+  if (!i.isChatInputCommand() || i.commandName !== 'ordersgamezone') return;
+  try {
+    const embed = new EmbedBuilder()
+      .setColor(COLOR)
+      .setTitle('🎮 פקודות Game Zone !')
+      .setDescription(GAMEZONE_TEXT)
+      .setFooter({ text: i.guild.name, iconURL: i.guild.iconURL() || undefined });
+    return i.reply({ embeds: [embed] });
+  } catch (err) {
+    console.error('ordersgamezone error', err.message);
+    if (!i.replied && !i.deferred) i.reply({ content: `❌ ${err.message}`, flags: MessageFlags.Ephemeral }).catch(() => {});
+  }
+});
