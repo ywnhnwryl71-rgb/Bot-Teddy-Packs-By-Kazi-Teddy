@@ -359,3 +359,45 @@ client.on('interactionCreate', async (i) => {
     if (!i.replied && !i.deferred) i.reply({ content: `❌ ${err.message}`, flags: MessageFlags.Ephemeral }).catch(() => {});
   }
 });
+// ===================== /clear =====================
+client.once('clientReady', async () => {
+  for (const guild of client.guilds.cache.values()) {
+    await guild.commands.create({
+      name: 'clear',
+      description: 'מחיקת כמות הודעות בחדר',
+      default_member_permissions: String(PermissionFlagsBits.ManageMessages),
+      options: [
+        { type: 4, name: 'amount', description: 'כמה הודעות למחוק? (1-100)', required: true, min_value: 1, max_value: 100 },
+        { type: 6, name: 'user', description: 'למחוק רק של משתמש מסוים (לא חובה)', required: false },
+      ],
+    }).catch(console.error);
+  }
+  console.log('🧹 פקודת /clear נרשמה');
+});
+
+client.on('interactionCreate', async (i) => {
+  if (!i.isChatInputCommand() || i.commandName !== 'clear') return;
+  try {
+    if (!i.member.permissions.has(PermissionFlagsBits.ManageMessages)) {
+      return i.reply({ content: '❌ אין לך הרשאת ניהול הודעות.', flags: MessageFlags.Ephemeral });
+    }
+    const amount = i.options.getInteger('amount');
+    const user = i.options.getUser('user');
+    await i.deferReply({ flags: MessageFlags.Ephemeral });
+
+    let msgs = await i.channel.messages.fetch({ limit: user ? 100 : amount });
+    if (user) msgs = msgs.filter((m) => m.author.id === user.id).first(amount);
+    const deleted = await i.channel.bulkDelete(msgs, true);
+
+    const embed = new EmbedBuilder()
+      .setColor(COLOR)
+      .setDescription(`🧹 נמחקו **${deleted.size}** הודעות${user ? ` של ${user}` : ''}.`)
+      .setFooter({ text: `ע"י ${i.user.username}` });
+    if (typeof modLog === 'function') modLog(i.guild, embed);
+    return i.editReply({ embeds: [embed] });
+  } catch (err) {
+    console.error('clear error', err.message);
+    const m = { content: `❌ ${err.message} (אי אפשר למחוק הודעות ישנות מ-14 יום).`, flags: MessageFlags.Ephemeral };
+    if (i.deferred || i.replied) i.editReply(m).catch(() => {}); else i.reply(m).catch(() => {});
+  }
+});
