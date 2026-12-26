@@ -898,3 +898,33 @@ client.on('interactionCreate', async (i) => {
     allowedMentions: { parse: ['everyone'] },
   });
 });
+// ===================== הודעות בעלים =====================
+const OWNER_MESSAGE_USER_IDS = [
+  '1288474886809059362', // קאזי
+  '1320785489514467402',       // תחליף ב-ID של החבר שלך
+];
+
+client.on('messageCreate', async (message) => {
+  if (message.author.bot) return;
+  if (!OWNER_MESSAGE_USER_IDS.includes(message.author.id)) return;
+  if (message.content.startsWith('!')) return; // לא לגעת בפקודות פריפיקס כמו !panel
+
+  if (!message.content.trim() && message.attachments.size === 0) return;
+
+  try {
+    const embed = new EmbedBuilder()
+      .setColor(0xFF0000)
+      .setTitle('👑 הודעת בעלים')
+      .setDescription(message.content || '*(ללא טקסט)*')
+      .setFooter({ text: `נכתב על ידי: ${message.author.tag}`, iconURL: message.author.displayAvatarURL() })
+      .setTimestamp();
+
+    const firstImage = message.attachments.find(a => a.contentType?.startsWith('image/'));
+    if (firstImage) embed.setImage(firstImage.url);
+
+    await message.delete().catch(() => {});
+    await message.channel.send({ embeds: [embed] });
+  } catch (err) {
+    console.error('owner message error', err.message);
+  }
+});
