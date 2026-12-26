@@ -46,20 +46,26 @@ client.login(TOKEN);
 // ===================== מערכת טיקטים =====================
 // ---------- הגדרות (למלא!) ----------
 const TICKETS_CATEGORY_ID   = '1586479234497380514';
-const APPLY_CATEGORY_ID     = 'I1586481376532627568';
+const APPLY_CATEGORY_ID     = '1586481376532627568';
 const TICKET_STAFF_ROLE_ID  = '1538852347269218482';
 const HIGH_STAFF_ROLE_ID    = '1586474794784919725';
 // ------------------------------------
 
 const TICKET_TYPES = [
-  { id: 'general',   emoji: '🟢', label: 'שאלות כלליות', desc: 'שאלה כללית לצוות',                   style: ButtonStyle.Success,   apply: false },
-  { id: 'other',     emoji: '⚪', label: 'אחר',          desc: 'כל שאלה אחרת',                       style: ButtonStyle.Secondary, apply: false },
-  { id: 'complaint', emoji: '🔴', label: 'תלונה',        desc: 'תלונה על כל מוצצי הזין בישראל',      style: ButtonStyle.Danger,    apply: false },
-  { id: 'apply',     emoji: '📋', label: 'בחינה לצוות',  desc: 'בחינה להיות חלק ממוצצי הזין בישראל', style: ButtonStyle.Primary,   apply: true },
+  { id: 'general',   emoji: '🟢', label: 'שאלות כלליות', desc: 'שאלה כללית לצוות',                   apply: false },
+  { id: 'other',     emoji: '⚪', label: 'אחר',          desc: 'כל שאלה אחרת',                       apply: false },
+  { id: 'complaint', emoji: '🔴', label: 'תלונה',        desc: 'תלונה על כל מוצצי הזין בישראל',      apply: false },
+  { id: 'apply',     emoji: '📋', label: 'בחינה לצוות',  desc: 'בחינה להיות חלק ממוצצי הזין בישראל', apply: true },
 ];
 
 const ticketAutoClose = new Map(); // channelId -> { timeout, openerId }
 
+function ticketMenuRow() {
+  return new ActionRowBuilder().addComponents(
+    new StringSelectMenuBuilder().setCustomId('ticket_select').setPlaceholder('בחר/י נושא לפנייה...')
+      .addOptions(TICKET_TYPES.map((t) => ({ label: t.label, value: t.id, description: t.desc, emoji: t.emoji }))),
+  );
+}
 function ticketInfo(ch) {
   if (!ch.topic || !ch.topic.startsWith('ticket:')) return null;
   const [, userId, type] = ch.topic.split(':');
@@ -97,15 +103,12 @@ client.on('messageCreate', async (msg) => {
     .setColor(COLOR)
     .setTitle('🎫 פתיחת פנייה | Support')
     .setDescription([
-      'צריך עזרה? בחר/י את סוג הפנייה המתאים מהכפתורים למטה, וייפתח לך חדר אישי. 🧸',
+      'צריך עזרה? בחר/י את סוג הפנייה מהתפריט למטה, וייפתח לך חדר אישי. 🧸',
       '',
       ...TICKET_TYPES.map((t) => `${t.emoji} **${t.label}** · ${t.desc}`),
     ].join('\n'))
     .setFooter({ text: msg.guild.name, iconURL: msg.guild.iconURL() || undefined });
-  const row = new ActionRowBuilder().addComponents(
-    TICKET_TYPES.map((t) => new ButtonBuilder().setCustomId(`ticket_open_${t.id}`).setLabel(t.label).setEmoji(t.emoji).setStyle(t.style)),
-  );
-  await msg.channel.send({ embeds: [embed], components: [row] });
+  await msg.channel.send({ embeds: [embed], components: [ticketMenuRow()] });
   msg.delete().catch(() => {});
 });
 
@@ -121,10 +124,13 @@ client.on('messageCreate', (msg) => {
 
 client.on('interactionCreate', async (i) => {
   try {
-    if (i.isButton() && i.customId.startsWith('ticket_open_')) {
-      const type = i.customId.replace('ticket_open_', '');
+    // ----- בחירת נושא מהתפריט -----
+    if (i.isStringSelectMenu() && i.customId === 'ticket_select') {
+      const type = i.values[0];
       const t = TICKET_TYPES.find((x) => x.id === type);
-      if (!t) return;
+      i.message.edit({ components: [ticketMenuRow()] }).catch(() => {});
+      if (!t) return i.reply({ content: '❌ נושא לא תקין.', flags: MessageFlags.Ephemeral });
+
       const existing = i.guild.channels.cache.find((c) => c.topic === `ticket:${i.user.id}:${type}`);
       if (existing) return i.reply({ content: `❌ כבר יש לך פנייה פתוחה מסוג זה: ${existing}`, flags: MessageFlags.Ephemeral });
 
