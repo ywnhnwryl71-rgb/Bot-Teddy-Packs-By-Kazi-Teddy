@@ -857,3 +857,44 @@ client.on('guildMemberAdd', async (member) => {
     console.error('welcome error', err.message);
   }
 });
+// ===================== /joinvoice =====================
+const OWNER_ROLE_ID = '1538777398059860010'; // אופציונלי - אם יש רול בעלים נוסף מעבר לבעל השרת עצמו
+
+function isOwner(member) {
+  return member.id === member.guild.ownerId || member.roles.cache.has(OWNER_ROLE_ID);
+}
+
+client.once('clientReady', async () => {
+  for (const guild of client.guilds.cache.values()) {
+    await guild.commands.create({
+      name: 'joinvoice',
+      description: 'תיוג כולם להצטרף לשיחה קולית',
+      default_member_permissions: null,
+      options: [
+        {
+          name: 'ערוץ',
+          description: 'השיחה הקולית שאליה לקרוא',
+          type: 7, // CHANNEL
+          required: true,
+          channel_types: [2, 13], // GuildVoice, GuildStageVoice
+        },
+      ],
+    }).catch(console.error);
+  }
+  console.log('🔊 פקודת /joinvoice נרשמה');
+});
+
+client.on('interactionCreate', async (i) => {
+  if (!i.isChatInputCommand() || i.commandName !== 'joinvoice') return;
+
+  if (!isOwner(i.member)) {
+    return i.reply({ content: '❌ הפקודה הזאת מיועדת לבעלים בלבד.', flags: MessageFlags.Ephemeral });
+  }
+
+  const channel = i.options.getChannel('ערוץ');
+
+  return i.reply({
+    content: `@everyone 🔊 כנסו שיחה ${channel} !`,
+    allowedMentions: { parse: ['everyone'] },
+  });
+});
