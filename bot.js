@@ -1061,3 +1061,160 @@ async function sendStaffDM(i, titleText, checkFn, deniedMsg) {
     return i.reply({ content: `❌ לא הצלחתי לשלוח הודעה ל-${targetUser.tag} (ייתכן שהפרטיות שלו חסומה).`, flags: MessageFlags.Ephemeral });
   }
 }
+// ===================== לוג טיקטים + תמליל =====================
+const TICKET_LOG_CHANNEL_ID = 'I1550480818257010770';
+
+async function buildTranscript(channel) {
+  let all = [], lastId;
+  while (true) {
+    const batch = await channel.messages.fetch(lastId ? { limit: 100, before: lastId } : { limit: 100 });
+    if (batch.size === 0) break;
+    all = all.concat([...batch.values()]);
+    lastId = batch.last().id;
+    if (batch.size < 100) break;
+  }
+  all.reverse();
+  const lines = all.map(m => {
+    const time = new Date(m.createdTimestamp).toLocaleString('he-IL');
+    const content = m.content || (m.attachments.size ? `[קובץ: ${[...m.attachments.values()].map(a => a.url).join(', ')}]` : '[ללא תוכן]');
+    return `[${time}] ${m.author.tag}: ${content}`;
+  });
+  return lines.join('\n') || 'אין הודעות בטיקט.';
+}
+
+async function finalizeTicketClose(channel, closedByUser, openerId) {
+  const transcriptText = await buildTranscript(channel);
+  const buffer = Buffer.from(transcriptText, 'utf-8');
+
+  const detailsEmbed = new EmbedBuilder()
+    .setColor(0xFF0000).setTitle('🎫 הטיקט שלך נסגר')
+    .addFields(
+      { name: 'שם הטיקט', value: channel.name, inline: true },
+      { name: 'נסגר על ידי', value: closedByUser.tag, inline: true },
+      { name: 'נפתח בתאריך', value: `<t:${Math.floor(channel.createdTimestamp / 1000)}:F>` },
+    ).setTimestamp();
+
+  if (openerId) {
+    try {
+      const openerMember = await channel.guild.members.fetch(openerId);
+      await openerMember.send({ embeds: [detailsEmbed], files: [new AttachmentBuilder(buffer, { name: `ticket-${channel.name}.txt` })] });
+    } catch (err) { console.error('ticket DM transcript failed', err.message); }
+  }
+
+  const logCh = channel.guild.channels.cache.get(TICKET_LOG_CHANNEL_ID);
+  if (logCh) {
+    const logEmbed = new EmbedBuilder()
+      .setColor(0xFF0000).setTitle('🎫 טיקט נסגר')
+      .addFields(
+        { name: 'שם הטיקט', value: channel.name, inline: true },
+        { name: 'נסגר על ידי', value: `<@${closedByUser.id}>`, inline: true },
+        ...(openerId ? [{ name: 'נפתח על ידי', value: `<@${openerId}>`, inline: true }] : []),
+      ).setTimestamp();
+    await logCh.send({ embeds: [logEmbed], files: [new AttachmentBuilder(buffer, { name: `ticket-${channel.name}.txt` })] }).catch(() => {});
+  }
+
+  await channel.delete().catch(() => {});
+}
+// ===================== לוג כללי =====================
+const LOG_CHANNEL_ID = '1586514096621232179';
+
+async function sendLog(guild, embed) {
+  const ch = guild.channels.cache.get(LOG_CHANNEL_ID);
+  if (!ch) return;
+  await ch.send({ embeds: [embed] }).catch(() => {});
+}
+
+client.on('messageDelete', async (message) => {
+  if (!message.guild || message.author?.bot) return;
+  const embed = new EmbedBuilder()
+    .setColor(0xFF0000).setTitle('🗑️ הודעה נמחקה')
+    .addFields(
+      { name: 'משתמש', value: `<@${message.author?.id ?? 'לא ידוע'}>`, inline: true },
+      { name: 'חדר', value: `${message.channel}`, inline: true },
+      { name: 'תוכן', value: message.content?.slice(0, 1000) || '*(ללא טקסט / תמונה)*' },
+    ).setTimestamp();
+  await sendLog(message.guild, embed);
+});
+
+client.on('messageUpdate', async (oldMsg, newMsg) => {
+  if (!newMsg.guild || newMsg.author?.bot) return;
+  if (oldMsg.content === newMsg.content) return;
+  const embed = new EmbedBuilder()
+    .setColor(0xFF0000).setTitle('✏️ הודעה נערכה')
+    .addFields(
+      { name: 'משתמש', value: `<@${newMsg.author.id}>`, inline: true },
+      { name: 'חדר', value: `${newMsg.channel}`, inline: true },
+      { name: 'לפני', value: oldMsg.content?.slice(0, 500) || '*(ריק)*' },
+      { name: 'אחרי', value: newMsg.content?.slice(0, 500) || '*(ריק)*' },
+    ).setTimestamp();
+  await sendLog(newMsg.guild, embed);
+});
+
+client.on('guildMemberAdd', async (member) => {
+  const embed = new EmbedBuilder()
+    .setColor(0x00FF00).setTitle('📥 חבר הצטרף')
+    .setDescription(`<@${member.id}> (${member.user.tag})`)
+    .setThumbnail(member.user.displayAvatarURL())
+    .setFooter({ text: `חבר מספר ${member.guild.memberCount}` }).setTimestamp();
+  await sendLog(member.guild, embed);
+});
+
+client.on('guildMemberRemove', async (member) => {
+  const embed = new EmbedBuilder()
+    .setColor(0xFF0000).setTitle('📤 חבר עזב')
+    .setDescription(`<@${member.id}> (${member.user.tag})`)
+    .setThumbnail(member.user.displayAvatarURL()).setTimestamp();
+  await sendLog(member.guild, embed);
+});
+
+client.on('guildMemberUpdate', async (oldM, newM) => {
+  if (oldM.nickname !== newM.nickname) {
+    const embed = new EmbedBuilder()
+      .setColor(0xFF0000).setTitle('📝 שינוי כינוי')
+      .addFields(
+        { name: 'משתמש', value: `<@${newM.id}>` },
+        { name: 'לפני', value: oldM.nickname || oldM.user.username, inline: true },
+        { name: 'אחרי', value: newM.nickname || newM.user.username, inline: true },
+      ).setTimestamp();
+    await sendLog(newM.guild, embed);
+  }
+  const added = newM.roles.cache.filter(r => !oldM.roles.cache.has(r.id));
+  const removed = oldM.roles.cache.filter(r => !newM.roles.cache.has(r.id));
+  if (added.size || removed.size) {
+    const embed = new EmbedBuilder()
+      .setColor(0xFF0000).setTitle('🎭 שינוי רולים')
+      .addFields(
+        { name: 'משתמש', value: `<@${newM.id}>` },
+        ...(added.size ? [{ name: 'נוספו', value: added.map(r => `${r}`).join(', ') }] : []),
+        ...(removed.size ? [{ name: 'הוסרו', value: removed.map(r => `${r}`).join(', ') }] : []),
+      ).setTimestamp();
+    await sendLog(newM.guild, embed);
+  }
+});
+
+client.on('guildBanAdd', async (ban) => {
+  await sendLog(ban.guild, new EmbedBuilder().setColor(0xFF0000).setTitle('🔨 משתמש קיבל באן').setDescription(`<@${ban.user.id}> (${ban.user.tag})`).setTimestamp());
+});
+client.on('guildBanRemove', async (ban) => {
+  await sendLog(ban.guild, new EmbedBuilder().setColor(0x00FF00).setTitle('🔓 הוסר באן').setDescription(`<@${ban.user.id}> (${ban.user.tag})`).setTimestamp());
+});
+
+client.on('channelCreate', async (channel) => {
+  if (!channel.guild) return;
+  await sendLog(channel.guild, new EmbedBuilder().setColor(0x00FF00).setTitle('📁 חדר נוצר').setDescription(`${channel}`).setTimestamp());
+});
+client.on('channelDelete', async (channel) => {
+  if (!channel.guild) return;
+  await sendLog(channel.guild, new EmbedBuilder().setColor(0xFF0000).setTitle('🗑️ חדר נמחק').setDescription(`#${channel.name}`).setTimestamp());
+});
+
+client.on('voiceStateUpdate', async (oldState, newState) => {
+  const member = newState.member;
+  if (!oldState.channel && newState.channel) {
+    await sendLog(member.guild, new EmbedBuilder().setColor(0x00FF00).setTitle('🔊 הצטרפות לשיחה קולית').setDescription(`<@${member.id}> נכנס ל-${newState.channel}`).setTimestamp());
+  } else if (oldState.channel && !newState.channel) {
+    await sendLog(member.guild, new EmbedBuilder().setColor(0xFF0000).setTitle('🔇 יציאה משיחה קולית').setDescription(`<@${member.id}> יצא מ-${oldState.channel}`).setTimestamp());
+  } else if (oldState.channel && newState.channel && oldState.channel.id !== newState.channel.id) {
+    await sendLog(member.guild, new EmbedBuilder().setColor(0xFFA500).setTitle('🔀 מעבר בין שיחות קוליות').setDescription(`<@${member.id}>: ${oldState.channel} ➜ ${newState.channel}`).setTimestamp());
+  }
+});
