@@ -641,5 +641,37 @@ client.on('interactionCreate', async (i) => {
         const idx = Math.floor(Math.random() * pool.length);
         picked.push(pool.splice(idx, 1)[0]);
       }
+      const resultEmbed = new EmbedBuilder()
+        .setColor(DROP_COLOR)
+        .setTitle('🎉 הדרופ הסתיים!')
+        .setDescription(
+          `**הפרס:** ${drop.prize}\n\n` +
+          (picked.length
+            ? `**הזוכים:**\n${picked.map(id => `🏆 <@${id}>`).join('\n')}`
+            : '😢 אף אחד לא השתתף בדרופ.')
+        );
 
-      const resultEmbed = new
+      const disabledRow = new ActionRowBuilder().addComponents(
+        ButtonBuilder.from(row.components[0]).setDisabled(true).setLabel('הדרופ נסגר')
+      );
+
+      await msg.edit({ embeds: [resultEmbed], components: [disabledRow] }).catch(() => {});
+      activeDrops.delete(msg.id);
+    }, seconds * 1000);
+
+    return;
+  }
+
+  // ---- הצטרפות לדרופ ----
+  if (i.isButton() && i.customId === 'drop_join') {
+    const drop = activeDrops.get(i.message.id);
+    if (!drop || drop.ended) {
+      return i.reply({ content: '⚠️ הדרופ הזה כבר נסגר.', flags: MessageFlags.Ephemeral });
+    }
+    if (drop.participants.has(i.user.id)) {
+      return i.reply({ content: '⚠️ כבר נרשמת לדרופ הזה.', flags: MessageFlags.Ephemeral });
+    }
+    drop.participants.add(i.user.id);
+    return i.reply({ content: '✅ נרשמת לדרופ! בהצלחה 🍀', flags: MessageFlags.Ephemeral });
+  }
+});
