@@ -43,3 +43,229 @@ process.on('uncaughtException', (e) => console.error('uncaughtException:', e));
 require('http').createServer((req, res) => res.end('Bot Teddy Packs online')).listen(process.env.PORT || 3000);
 
 client.login(TOKEN);
+// ===================== מערכת טיקטים =====================
+// ---------- הגדרות (למלא!) ----------
+const TICKETS_CATEGORY_ID   = '1586479234497380514';
+const APPLY_CATEGORY_ID     = 'I1586481376532627568';
+const TICKET_STAFF_ROLE_ID  = '1538852347269218482';
+const HIGH_STAFF_ROLE_ID    = '1586474794784919725';
+// ------------------------------------
+
+const TICKET_TYPES = [
+  { id: 'general',   emoji: '🟢', label: 'שאלות כלליות', desc: 'שאלה כללית לצוות',                   style: ButtonStyle.Success,   apply: false },
+  { id: 'other',     emoji: '⚪', label: 'אחר',          desc: 'כל שאלה אחרת',                       style: ButtonStyle.Secondary, apply: false },
+  { id: 'complaint', emoji: '🔴', label: 'תלונה',        desc: 'תלונה על כל מוצצי הזין בישראל',      style: ButtonStyle.Danger,    apply: false },
+  { id: 'apply',     emoji: '📋', label: 'בחינה לצוות',  desc: 'בחינה להיות חלק ממוצצי הזין בישראל', style: ButtonStyle.Primary,   apply: true },
+];
+
+const ticketAutoClose = new Map(); // channelId -> { timeout, openerId }
+
+function ticketInfo(ch) {
+  if (!ch.topic || !ch.topic.startsWith('ticket:')) return null;
+  const [, userId, type] = ch.topic.split(':');
+  return { userId, type, t: TICKET_TYPES.find((x) => x.id === type) };
+}
+function canHandle(member, apply) {
+  if (member.permissions.has(PermissionFlagsBits.Administrator)) return true;
+  if (apply) return member.roles.cache.has(HIGH_STAFF_ROLE_ID);
+  return member.roles.cache.hasAny(TICKET_STAFF_ROLE_ID, HIGH_STAFF_ROLE_ID);
+}
+function managePanel() {
+  return [
+    new ActionRowBuilder().addComponents(
+      new ButtonBuilder().setCustomId('ticket_close').setLabel('סגירה').setEmoji('🔒').setStyle(ButtonStyle.Danger),
+      new ButtonBuilder().setCustomId('ticket_remind').setLabel('תזכורת בפרטי').setEmoji('🔔').setStyle(ButtonStyle.Primary),
+      new ButtonBuilder().setCustomId('ticket_time').setLabel('זמן תגובה').setEmoji('⏱️').setStyle(ButtonStyle.Secondary),
+    ),
+    new ActionRowBuilder().addComponents(
+      new ButtonBuilder().setCustomId('ticket_add').setLabel('הוסף אדם').setEmoji('➕').setStyle(ButtonStyle.Secondary),
+      new ButtonBuilder().setCustomId('ticket_remove').setLabel('הסר אדם').setEmoji('➖').setStyle(ButtonStyle.Secondary),
+      new ButtonBuilder().setCustomId('ticket_rename').setLabel('שינוי שם').setEmoji('✏️').setStyle(ButtonStyle.Secondary),
+    ),
+  ];
+}
+function clearAutoClose(channelId) {
+  const a = ticketAutoClose.get(channelId);
+  if (a) { clearTimeout(a.timeout); ticketAutoClose.delete(channelId); }
+}
+
+// !panel – שליחת פאנל הטיקטים (אדמין)
+client.on('messageCreate', async (msg) => {
+  if (msg.author.bot || !msg.guild || msg.content !== '!panel') return;
+  if (!msg.member.permissions.has(PermissionFlagsBits.Administrator)) return;
+  const embed = new EmbedBuilder()
+    .setColor(COLOR)
+    .setTitle('🎫 פתיחת פנייה | Support')
+    .setDescription([
+      'צריך עזרה? בחר/י את סוג הפנייה המתאים מהכפתורים למטה, וייפתח לך חדר אישי. 🧸',
+      '',
+      ...TICKET_TYPES.map((t) => `${t.emoji} **${t.label}** · ${t.desc}`),
+    ].join('\n'))
+    .setFooter({ text: msg.guild.name, iconURL: msg.guild.iconURL() || undefined });
+  const row = new ActionRowBuilder().addComponents(
+    TICKET_TYPES.map((t) => new ButtonBuilder().setCustomId(`ticket_open_${t.id}`).setLabel(t.label).setEmoji(t.emoji).setStyle(t.style)),
+  );
+  await msg.channel.send({ embeds: [embed], components: [row] });
+  msg.delete().catch(() => {});
+});
+
+// איפוס טיימר סגירה אוטומטית כשהפותח כותב
+client.on('messageCreate', (msg) => {
+  if (msg.author.bot || !msg.guild) return;
+  const a = ticketAutoClose.get(msg.channel.id);
+  if (a && msg.author.id === a.openerId) {
+    clearAutoClose(msg.channel.id);
+    msg.channel.send('✅ התקבלה תגובה, הסגירה האוטומטית בוטלה.').catch(() => {});
+  }
+});
+
+client.on('interactionCreate', async (i) => {
+  try {
+    if (i.isButton() && i.customId.startsWith('ticket_open_')) {
+      const type = i.customId.replace('ticket_open_', '');
+      const t = TICKET_TYPES.find((x) => x.id === type);
+      if (!t) return;
+      const existing = i.guild.channels.cache.find((c) => c.topic === `ticket:${i.user.id}:${type}`);
+      if (existing) return i.reply({ content: `❌ כבר יש לך פנייה פתוחה מסוג זה: ${existing}`, flags: MessageFlags.Ephemeral });
+
+      await i.deferReply({ flags: MessageFlags.Ephemeral });
+      const view = [PermissionFlagsBits.ViewChannel, PermissionFlagsBits.SendMessages, PermissionFlagsBits.ReadMessageHistory, PermissionFlagsBits.AttachFiles];
+      const overwrites = [
+        { id: i.guild.roles.everyone.id, deny: [PermissionFlagsBits.ViewChannel] },
+        { id: i.user.id, allow: view },
+        { id: client.user.id, allow: [...view, PermissionFlagsBits.ManageChannels] },
+      ];
+      if (i.guild.roles.cache.has(HIGH_STAFF_ROLE_ID)) overwrites.push({ id: HIGH_STAFF_ROLE_ID, allow: view });
+      if (!t.apply && i.guild.roles.cache.has(TICKET_STAFF_ROLE_ID)) overwrites.push({ id: TICKET_STAFF_ROLE_ID, allow: view });
+
+      const ch = await i.guild.channels.create({
+        name: `${t.id}-${i.user.username}`.slice(0, 90),
+        type: ChannelType.GuildText,
+        parent: t.apply ? APPLY_CATEGORY_ID : TICKETS_CATEGORY_ID,
+        topic: `ticket:${i.user.id}:${type}`,
+        permissionOverwrites: overwrites,
+      });
+
+      const desc = t.apply ? 'יש להמתין להנהלה שתבחן אותך למוצצי זין' : 'יש להמתין לצוות שיעזור לך';
+      const embed = new EmbedBuilder().setColor(COLOR).setTitle('שלום רב')
+        .setDescription(`${i.user}\n\n${desc}`).setTimestamp();
+      const btns = new ActionRowBuilder().addComponents(
+        new ButtonBuilder().setCustomId('ticket_claim').setLabel('לקיחת פנייה').setEmoji('🙌').setStyle(ButtonStyle.Success),
+        new ButtonBuilder().setCustomId('ticket_close').setLabel('סגירת פנייה').setEmoji('🔒').setStyle(ButtonStyle.Danger),
+      );
+      const ping = t.apply
+        ? (i.guild.roles.cache.has(HIGH_STAFF_ROLE_ID) ? `<@&${HIGH_STAFF_ROLE_ID}>` : '')
+        : (i.guild.roles.cache.has(TICKET_STAFF_ROLE_ID) ? `<@&${TICKET_STAFF_ROLE_ID}>` : '');
+      await ch.send({ content: `${i.user} ${ping}`, embeds: [embed], components: [btns] });
+      return i.editReply(`✅ הפנייה נפתחה: ${ch}`);
+    }
+
+    if (i.isButton() && i.customId === 'ticket_claim') {
+      const info = ticketInfo(i.channel);
+      if (!canHandle(i.member, info && info.t && info.t.apply)) {
+        return i.reply({ content: '❌ אין לך הרשאה לטפל בפנייה הזאת.', flags: MessageFlags.Ephemeral });
+      }
+      await i.reply({ embeds: [new EmbedBuilder().setColor(0x57f287).setDescription(`🙌 הפנייה נלקחה על ידי ${i.user}`)] });
+      await i.channel.send({ content: '🛠️ **פאנל ניהול הפנייה:**', components: managePanel() });
+      return;
+    }
+
+    if (i.isButton() && i.customId === 'ticket_close') {
+      const info = ticketInfo(i.channel);
+      if (!canHandle(i.member, info && info.t && info.t.apply)) {
+        return i.reply({ content: '❌ אין לך הרשאה לסגור פנייה זו.', flags: MessageFlags.Ephemeral });
+      }
+      const confirm = new ActionRowBuilder().addComponents(
+        new ButtonBuilder().setCustomId('ticket_close_yes').setLabel('כן, סגור').setStyle(ButtonStyle.Danger),
+        new ButtonBuilder().setCustomId('ticket_close_no').setLabel('ביטול').setStyle(ButtonStyle.Secondary),
+      );
+      return i.reply({ content: '⚠️ לסגור את הפנייה? החדר יימחק.', components: [confirm], flags: MessageFlags.Ephemeral });
+    }
+    if (i.isButton() && i.customId === 'ticket_close_no') return i.update({ content: '❎ בוטל.', components: [] });
+    if (i.isButton() && i.customId === 'ticket_close_yes') {
+      clearAutoClose(i.channel.id);
+      await i.update({ content: '🔒 סוגר את הפנייה בעוד 5 שניות...', components: [] });
+      setTimeout(() => i.channel.delete().catch(() => {}), 5000);
+      return;
+    }
+
+    if (i.isButton() && i.customId === 'ticket_remind') {
+      const info = ticketInfo(i.channel);
+      if (!info) return i.reply({ content: '❌ זה לא חדר פנייה.', flags: MessageFlags.Ephemeral });
+      const member = await i.guild.members.fetch(info.userId).catch(() => null);
+      if (!member) return i.reply({ content: '❌ פותח הפנייה לא נמצא.', flags: MessageFlags.Ephemeral });
+      await member.send(`🔔 תזכורת: יש פנייה פתוחה שלך בשרת **${i.guild.name}**. אנא היכנס/י והשב/י לצוות.`).catch(() => {});
+      return i.reply({ content: `✅ נשלחה תזכורת בפרטי ל-${member}.`, flags: MessageFlags.Ephemeral });
+    }
+
+    if (i.isButton() && i.customId === 'ticket_time') {
+      const info = ticketInfo(i.channel);
+      if (!canHandle(i.member, info && info.t && info.t.apply)) return i.reply({ content: '❌ אין לך הרשאה.', flags: MessageFlags.Ephemeral });
+      const modal = new ModalBuilder().setCustomId('ticket_time_modal').setTitle('זמן תגובה (סגירה אוטומטית)');
+      modal.addComponents(new ActionRowBuilder().addComponents(
+        new TextInputBuilder().setCustomId('minutes').setLabel('תוך כמה דקות לסגור אם אין תגובה?')
+          .setStyle(TextInputStyle.Short).setPlaceholder('למשל 10').setRequired(true)));
+      return i.showModal(modal);
+    }
+    if (i.isModalSubmit() && i.customId === 'ticket_time_modal') {
+      const info = ticketInfo(i.channel);
+      if (!info) return i.reply({ content: '❌ זה לא חדר פנייה.', flags: MessageFlags.Ephemeral });
+      const mins = parseInt(i.fields.getTextInputValue('minutes'), 10);
+      if (Number.isNaN(mins) || mins < 1 || mins > 1440) {
+        return i.reply({ content: '❌ יש להזין מספר דקות בין 1 ל-1440.', flags: MessageFlags.Ephemeral });
+      }
+      clearAutoClose(i.channel.id);
+      const channel = i.channel;
+      const timeout = setTimeout(async () => {
+        ticketAutoClose.delete(channel.id);
+        await channel.send('⏱️ לא התקבלה תגובה בזמן שהוגדר. הפנייה נסגרת...').catch(() => {});
+        setTimeout(() => channel.delete().catch(() => {}), 4000);
+      }, mins * 60000);
+      ticketAutoClose.set(channel.id, { timeout, openerId: info.userId });
+      return i.reply({ content: `⏱️ אם לא תהיה תגובה מהפותח תוך **${mins}** דקות, הפנייה תיסגר אוטומטית.` });
+    }
+
+    if (i.isButton() && i.customId === 'ticket_add') {
+      const info = ticketInfo(i.channel);
+      if (!canHandle(i.member, info && info.t && info.t.apply)) return i.reply({ content: '❌ אין לך הרשאה.', flags: MessageFlags.Ephemeral });
+      const menu = new ActionRowBuilder().addComponents(
+        new UserSelectMenuBuilder().setCustomId('ticket_add_select').setPlaceholder('בחר אדם להוספה'));
+      return i.reply({ content: 'את מי להוסיף לפנייה?', components: [menu], flags: MessageFlags.Ephemeral });
+    }
+    if (i.isUserSelectMenu() && i.customId === 'ticket_add_select') {
+      const uid = i.values[0];
+      await i.channel.permissionOverwrites.edit(uid, { ViewChannel: true, SendMessages: true, ReadMessageHistory: true });
+      return i.update({ content: `✅ <@${uid}> נוסף לפנייה.`, components: [] });
+    }
+
+    if (i.isButton() && i.customId === 'ticket_remove') {
+      const info = ticketInfo(i.channel);
+      if (!canHandle(i.member, info && info.t && info.t.apply)) return i.reply({ content: '❌ אין לך הרשאה.', flags: MessageFlags.Ephemeral });
+      const menu = new ActionRowBuilder().addComponents(
+        new UserSelectMenuBuilder().setCustomId('ticket_remove_select').setPlaceholder('בחר אדם להסרה'));
+      return i.reply({ content: 'את מי להסיר מהפנייה?', components: [menu], flags: MessageFlags.Ephemeral });
+    }
+    if (i.isUserSelectMenu() && i.customId === 'ticket_remove_select') {
+      const uid = i.values[0];
+      await i.channel.permissionOverwrites.delete(uid).catch(() => {});
+      return i.update({ content: `✅ <@${uid}> הוסר מהפנייה.`, components: [] });
+    }
+
+    if (i.isButton() && i.customId === 'ticket_rename') {
+      const info = ticketInfo(i.channel);
+      if (!canHandle(i.member, info && info.t && info.t.apply)) return i.reply({ content: '❌ אין לך הרשאה.', flags: MessageFlags.Ephemeral });
+      const modal = new ModalBuilder().setCustomId('ticket_rename_modal').setTitle('שינוי שם הפנייה');
+      modal.addComponents(new ActionRowBuilder().addComponents(
+        new TextInputBuilder().setCustomId('name').setLabel('שם חדש לחדר').setStyle(TextInputStyle.Short).setRequired(true)));
+      return i.showModal(modal);
+    }
+    if (i.isModalSubmit() && i.customId === 'ticket_rename_modal') {
+      const name = i.fields.getTextInputValue('name').slice(0, 90);
+      await i.channel.setName(name).catch(() => {});
+      return i.reply({ content: `✏️ שם הפנייה שונה ל-**${name}**.`, flags: MessageFlags.Ephemeral });
+    }
+  } catch (err) {
+    console.error('ticket error', err.message);
+    if (!i.replied && !i.deferred) i.reply({ content: `❌ ${err.message}`, flags: MessageFlags.Ephemeral }).catch(() => {});
+  }
+});
