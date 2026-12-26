@@ -823,3 +823,37 @@ client.on('interactionCreate', async (i) => {
     }
   }
 });
+// ===================== הודעת ברוכים הבאים =====================
+const WELCOME_CHANNEL_ID = '1538777399297056835';
+const WELCOME_IMAGE = 'https://cdn.discordapp.com/banners/1586466864228335749/89af70ef76232b41ed8dd3a269ca4109.webp?size=1024';
+
+client.on('guildMemberAdd', async (member) => {
+  try {
+    const channel = member.guild.channels.cache.get(WELCOME_CHANNEL_ID);
+    if (!channel) return;
+
+    const embed = new EmbedBuilder()
+      .setColor(0xFF0000)
+      .setTitle('ברוך הבא\\ה | מי שנכנס')
+      .setDescription(
+        'שמחים שאתם כאן 🙌\n\n' +
+        'לפני שמתחילים, קחו רגע לקרוא את הדברים הבסיסיים 👇\n\n' +
+        '♦️ עברו על חוקי השרת ושמרו על כבוד אחד לשני\n' +
+        '♦️ בלי ספאם, בלי הצפות ובלי פרסומים בלי אישור\n' +
+        '♦️ שמרו על שיח נעים ומכבד בכל החדרים\n' +
+        '♦️השתמשו בכל ערוץ לפי הנושא שלו כדי לשמור על סדר\n' +
+        '♦️אם יש הודעות חשובות, עדכונים — תוכלו למצוא אותם בערוצים המתאימים\n\n' +
+        'המטרה פה היא לבנות קהילה טובה, כיפית ומכבדת לכולם 🫶\n' +
+        'אז תרגישו חופשי להשתלב, לדבר, להגיב ולהיות חלק מהמשפחה.\n\n' +
+        'אם משהו לא ברור, תמיד אפשר לפנות לצוות השרת 🔴\n\n' +
+        'תהנו ובהצלחה 🔥❤️'
+      )
+      .setImage(WELCOME_IMAGE)
+      .setThumbnail(member.user.displayAvatarURL())
+      .setFooter({ text: `חבר מספר ${member.guild.memberCount}` });
+
+    await channel.send({ content: `👋 ברוכים הבאים <@${member.id}>!`, embeds: [embed] });
+  } catch (err) {
+    console.error('welcome error', err.message);
+  }
+});
