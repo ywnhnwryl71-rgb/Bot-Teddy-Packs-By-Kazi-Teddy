@@ -573,3 +573,73 @@ client.on('interactionCreate', async (i) => {
     if (!i.replied && !i.deferred) i.reply({ content: `❌ ${err.message}`, flags: MessageFlags.Ephemeral }).catch(() => {});
   }
 });
+// ===================== /drop =====================
+const DROP_COLOR = 0xFF0000;
+const activeDrops = new Map(); // messageId -> { prize, participants: Set, winners, endsAt, ended }
+
+function canDrop(member) {
+  return member.permissions.has(PermissionFlagsBits.Administrator) ||
+         member.roles.cache.has(HIGH_STAFF_ROLE_ID);
+}
+
+client.once('clientReady', async () => {
+  for (const guild of client.guilds.cache.values()) {
+    await guild.commands.create({
+      name: 'drop',
+      description: 'פתיחת דרופ לשחקנים',
+      default_member_permissions: null,
+      options: [
+        { name: 'פרס', description: 'מה מחלקים בדרופ', type: 3, required: true },
+        { name: 'זמן', description: 'כמה שניות הדרופ פתוח (ברירת מחדל 30)', type: 4, required: false, min_value: 5, max_value: 600 },
+        { name: 'זוכים', description: 'כמה זוכים (ברירת מחדל 1)', type: 4, required: false, min_value: 1, max_value: 20 },
+      ],
+    }).catch(console.error);
+  }
+  console.log('🎁 פקודת /drop נרשמה');
+});
+
+client.on('interactionCreate', async (i) => {
+  // ---- פתיחת דרופ ----
+  if (i.isChatInputCommand() && i.commandName === 'drop') {
+    if (!canDrop(i.member)) {
+      return i.reply({ content: '❌ הפקודה הזאת מיועדת להנהלה בלבד.', flags: MessageFlags.Ephemeral });
+    }
+
+    const prize = i.options.getString('פרס');
+    const seconds = i.options.getInteger('זמן') ?? 30;
+    const winnersCount = i.options.getInteger('זוכים') ?? 1;
+    const endsAt = Date.now() + seconds * 1000;
+
+    const embed = new EmbedBuilder()
+      .setColor(DROP_COLOR)
+      .setTitle('🎁 דרופ נפתח!')
+      .setDescription(
+        `**הפרס:** ${prize}\n` +
+        `**מספר זוכים:** ${winnersCount}\n` +
+        `**נסגר:** <t:${Math.floor(endsAt / 1000)}:R>\n\n` +
+        `לחצו על הכפתור למטה כדי להשתתף!`
+      )
+      .setFooter({ text: `נפתח על ידי ${i.user.username}` });
+
+    const row = new ActionRowBuilder().addComponents(
+      new ButtonBuilder().setCustomId('drop_join').setLabel('🎁 אני רוצה!').setStyle(ButtonStyle.Danger)
+    );
+
+    const msg = await i.reply({ embeds: [embed], components: [row], withResponse: true })
+      .then(r => r.resource?.message ?? i.fetchReply());
+
+    activeDrops.set(msg.id, { prize, participants: new Set(), winners: winnersCount, ended: false });
+
+    setTimeout(async () => {
+      const drop = activeDrops.get(msg.id);
+      if (!drop || drop.ended) return;
+      drop.ended = true;
+
+      const pool = [...drop.participants];
+      const picked = [];
+      while (picked.length < drop.winners && pool.length > 0) {
+        const idx = Math.floor(Math.random() * pool.length);
+        picked.push(pool.splice(idx, 1)[0]);
+      }
+
+      const resultEmbed = new
