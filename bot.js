@@ -670,3 +670,98 @@ client.on('interactionCreate', async (i) => {
     return;
   }
 });
+// ===================== /giveaway =====================
+const GIVEAWAY_COLOR = 0xFF0000;
+const activeGiveaways = new Map(); // messageId -> { prize, host, participants: Set, ended }
+
+client.once('clientReady', async () => {
+  for (const guild of client.guilds.cache.values()) {
+    await guild.commands.create({
+      name: 'giveaway',
+      description: 'פתיחת הגרלה',
+      default_member_permissions: null,
+      options: [
+        { name: 'פרס', description: 'מה מגרילים', type: 3, required: true },
+        { name: 'זמן', description: 'כמה דקות ההגרלה פתוחה', type: 4, required: true, min_value: 1, max_value: 10080 },
+        { name: 'מריץ', description: 'מי מריץ את ההגרלה (ברירת מחדל: אתה)', type: 6, required: false },
+      ],
+    }).catch(console.error);
+  }
+  console.log('🎉 פקודת /giveaway נרשמה');
+});
+
+client.on('interactionCreate', async (i) => {
+  // ---- פתיחת הגרלה ----
+  if (i.isChatInputCommand() && i.commandName === 'giveaway') {
+    if (!canDrop(i.member)) { // אותה בדיקת הנהלה כמו /drop
+      return i.reply({ content: '❌ הפקודה הזאת מיועדת להנהלה בלבד.', flags: MessageFlags.Ephemeral });
+    }
+
+    const prize = i.options.getString('פרס');
+    const minutes = i.options.getInteger('זמן');
+    const host = i.options.getUser('מריץ') ?? i.user;
+    const endsAt = Date.now() + minutes * 60 * 1000;
+
+    const embed = new EmbedBuilder()
+      .setColor(GIVEAWAY_COLOR)
+      .setTitle('🎉 הגרלה נפתחה!')
+      .setDescription(
+        `**הפרס:** ${prize}\n` +
+        `**מריץ ההגרלה:** <@${host.id}>\n` +
+        `**נסגרת:** <t:${Math.floor(endsAt / 1000)}:R>\n\n` +
+        `לחצו על הכפתור כדי להשתתף!`
+      );
+
+    const row = new ActionRowBuilder().addComponents(
+      new ButtonBuilder().setCustomId('giveaway_join').setLabel('🎉 השתתפות').setStyle(ButtonStyle.Danger)
+    );
+
+    const resp = await i.reply({ embeds: [embed], components: [row], withResponse: true });
+    const msg = resp.resource?.message ?? await i.fetchReply();
+
+    activeGiveaways.set(msg.id, { prize, host, participants: new Set(), ended: false });
+
+    setTimeout(async () => {
+      const gw = activeGiveaways.get(msg.id);
+      if (!gw || gw.ended) return;
+      gw.ended = true;
+
+      const pool = [...gw.participants];
+      const winnerId = pool.length ? pool[Math.floor(Math.random() * pool.length)] : null;
+
+      const resultEmbed = new EmbedBuilder()
+        .setColor(GIVEAWAY_COLOR)
+        .setTitle('🎉 ההגרלה הסתיימה!')
+        .setDescription(
+          `**הפרס:** ${gw.prize}\n` +
+          `**מריץ ההגרלה:** <@${gw.host.id}>\n\n` +
+          (winnerId ? `🏆 **הזוכה:** <@${winnerId}>` : '😢 אף אחד לא השתתף בהגרלה.')
+        );
+
+      const disabledRow = new ActionRowBuilder().addComponents(
+        ButtonBuilder.from(row.components[0]).setDisabled(true).setLabel('ההגרלה נסגרה')
+      );
+
+      await msg.edit({ embeds: [resultEmbed], components: [disabledRow] }).catch(() => {});
+      if (winnerId) {
+        await msg.channel.send({ content: `🎉 <@${winnerId}> ניצחת בהגרלה על **${gw.prize}**! מריץ ההגרלה <@${gw.host.id}> ייצור איתך קשר.` }).catch(() => {});
+      }
+      activeGiveaways.delete(msg.id);
+    }, minutes * 60 * 1000);
+
+    return;
+  }
+
+  // ---- הצטרפות להגרלה ----
+  if (i.isButton() && i.customId === 'giveaway_join') {
+    const gw = activeGiveaways.get(i.message.id);
+    if (!gw || gw.ended) {
+      return i.reply({ content: '⚠️ ההגרלה הזאת כבר נסגרה.', flags: MessageFlags.Ephemeral });
+    }
+    if (gw.participants.has(i.user.id)) {
+      return i.reply({ content: '⚠️ כבר נרשמת להגרלה הזאת.', flags: MessageFlags.Ephemeral });
+    }
+    gw.participants.add(i.user.id);
+    return i.reply({ content: '✅ נרשמת להגרלה! בהצלחה 🍀', flags: MessageFlags.Ephemeral });
+  }
+});
